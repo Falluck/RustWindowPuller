@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <title>WindowPuller (16 to 32 px)</title>
+  <defs><clipPath id="frame"><rect x="2" y="2" width="28" height="28" rx="6"/></clipPath></defs>
+  <g clip-path="url(#frame)">
+    <rect width="32" height="32" fill="#f7f9ff"/>
+    <rect width="32" height="10" fill="#4a86f7"/>
+  </g>
+  <rect x="2" y="2" width="28" height="28" rx="6" fill="none" stroke="#2b2a5e" stroke-width="2.6"/>
+  <g fill="#2b2a5e"><rect x="9" y="13" width="4" height="6" rx="2"/><rect x="19" y="13" width="4" height="6" rx="2"/></g>
+  <path d="M10 22 Q16 27.5 22 22" fill="none" stroke="#2b2a5e" stroke-width="2.6" stroke-linecap="round"/>
+</svg>
