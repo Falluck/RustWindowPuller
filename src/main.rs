@@ -3,13 +3,18 @@
 
 #![windows_subsystem = "windows"]
 
+mod i18n;
 mod keyboard;
 mod puller;
+mod settings;
+mod theme;
 mod tray;
+mod ui;
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use i18n::strings;
 use puller::Direction;
 use windows::core::{w, Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -28,7 +33,19 @@ const HOTKEY_RIGHT: i32 = 2;
 /// Message broadcast by Explorer when the taskbar is (re)created.
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
+/// Theme forced by `WINDOWPULLER_PREVIEW=light|dark`, in debug builds only.
+/// The program then only shows its settings window: no shortcut and no icon, so
+/// that it can run next to an installed version.
+fn preview_theme() -> Option<String> {
+    if cfg!(debug_assertions) {
+        std::env::var("WINDOWPULLER_PREVIEW").ok()
+    } else {
+        None
+    }
+}
+
 fn main() {
+    i18n::set_language(settings::language());
     if let Err(message) = run() {
         let text = HSTRING::from(message);
         unsafe { MessageBoxW(None, &text, w!("WindowPuller"), MB_OK | MB_ICONERROR) };
@@ -37,30 +54,39 @@ fn main() {
 }
 
 fn run() -> std::result::Result<(), String> {
+    theme::apply_to_menus();
+    if preview_theme().is_some() {
+        ui::show();
+        return message_loop();
+    }
+
     // Multithreaded apartment: COM calls then never dispatch window messages,
     // so a hotkey cannot be handled in the middle of another one.
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
         .ok()
-        .map_err(|e| format!("COM initialization failed: {e}"))?;
+        .map_err(|e| format!("{}\n\n{e}", strings().error_com))?;
 
-    winvd::get_desktop_count().map_err(|e| {
-        format!(
-            "The virtual desktop API is not available on this version of Windows \
-             (Windows 11 24H2 or later is required).\n\n{e:?}"
-        )
-    })?;
+    winvd::get_desktop_count().map_err(|e| format!("{}\n\n{e:?}", strings().error_unsupported))?;
 
     close_previous_instance()?;
 
-    let hwnd = create_hidden_window().map_err(|e| format!("Window creation failed: {e}"))?;
-    register_hotkeys(hwnd).map_err(|e| {
-        format!("Win+Ctrl+Shift+Left/Right could not be registered, another program may be using them.\n\n{e}")
-    })?;
+    let hwnd = create_hidden_window().map_err(|e| format!("{}\n\n{e}", strings().error_window))?;
+    register_hotkeys(hwnd).map_err(|e| format!("{}\n\n{e}", strings().error_hotkeys))?;
     puller::watch_active_window();
     tray::add(hwnd);
+    settings::repair_startup_command();
+    if !std::env::args().any(|argument| argument == settings::BACKGROUND_ARGUMENT) {
+        ui::show();
+    }
+    message_loop()
+}
 
+fn message_loop() -> std::result::Result<(), String> {
     let mut msg = MSG::default();
     while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
+        if ui::handle_keyboard(&msg) {
+            continue;
+        }
         unsafe {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -80,7 +106,7 @@ fn close_previous_instance() -> std::result::Result<(), String> {
         let _ = unsafe { PostMessageW(previous, WM_CLOSE, WPARAM(0), LPARAM(0)) };
         std::thread::sleep(Duration::from_millis(20));
     }
-    Err("Another instance is already running and could not be closed.".into())
+    Err(strings().error_already_running.into())
 }
 
 fn create_hidden_window() -> Result<HWND> {

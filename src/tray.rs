@@ -1,6 +1,6 @@
-//! Notification area icon, the only way to quit the program.
+//! Notification area icon: opens the settings and quits the program.
 
-use windows::core::{w, PCWSTR};
+use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{LoadIconMetric, LIM_SMALL};
@@ -9,10 +9,14 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use crate::i18n::strings;
+use crate::ui;
+
 pub const WM_TRAY: u32 = WM_APP + 1;
 const MENU_QUIT: usize = 1;
+const MENU_SETTINGS: usize = 2;
 /// Identifier given to the icon in build.rs.
-const ICON_RESOURCE: PCWSTR = PCWSTR(1 as _);
+pub const ICON_RESOURCE: PCWSTR = PCWSTR(1 as _);
 
 fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
     NOTIFYICONDATAW {
@@ -49,8 +53,12 @@ pub fn remove(hwnd: HWND) {
 }
 
 pub fn on_event(hwnd: HWND, lparam: LPARAM) {
-    if lparam.0 as u32 == WM_RBUTTONUP {
-        let _ = show_menu(hwnd);
+    match lparam.0 as u32 {
+        WM_LBUTTONUP => ui::show(),
+        WM_RBUTTONUP => {
+            let _ = show_menu(hwnd);
+        }
+        _ => {}
     }
 }
 
@@ -59,7 +67,21 @@ fn show_menu(hwnd: HWND) -> windows::core::Result<()> {
         let mut cursor = POINT::default();
         GetCursorPos(&mut cursor)?;
         let menu = CreatePopupMenu()?;
-        AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit WindowPuller"))?;
+        let strings = strings();
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            MENU_SETTINGS,
+            &HSTRING::from(strings.menu_settings),
+        )?;
+        AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            MENU_QUIT,
+            &HSTRING::from(strings.menu_quit),
+        )?;
+        SetMenuDefaultItem(menu, MENU_SETTINGS as u32, 0)?;
 
         // Required for the menu to close when clicking elsewhere.
         let _ = SetForegroundWindow(hwnd);
@@ -74,8 +96,10 @@ fn show_menu(hwnd: HWND) -> windows::core::Result<()> {
         );
         DestroyMenu(menu)?;
 
-        if choice.0 as usize == MENU_QUIT {
-            PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0))?;
+        match choice.0 as usize {
+            MENU_SETTINGS => ui::show(),
+            MENU_QUIT => PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0))?,
+            _ => {}
         }
         Ok(())
     }
